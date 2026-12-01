@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('changed', 'full', 'learner-audience', 'founder-loop', 'founder-ui', 'founder-assessment', 'founder-persistence')]
+    [ValidateSet('changed', 'full', 'learner-audience', 'learner-audience-ci', 'founder-loop', 'founder-ui', 'founder-assessment', 'founder-persistence')]
     [string]$Mode = 'changed',
     [switch]$KeepArtifacts
 )
@@ -342,11 +342,13 @@ try {
 
     Write-VerifyLog "codex-verify start mode=$Mode repo=$repo"
 
-    if ($Mode -eq 'learner-audience') {
-        Invoke-PythonCheck -Label 'Learner audience and local bridge policy' -Arguments @(
+    if ($Mode -in @('learner-audience', 'learner-audience-ci')) {
+        $audienceArguments = @(
             '.\scripts\audience\check_audience_policy.py', '--repo-root', $repo,
             '--bridge-context-root', $tmpRoot
         )
+        if ($Mode -eq 'learner-audience-ci') { $audienceArguments += '--synthetic-siblings' }
+        Invoke-PythonCheck -Label 'Learner audience and local bridge policy' -Arguments $audienceArguments
         Write-VerifyLog "codex-verify passed mode=$Mode log=$logPath"
         exit 0
     }

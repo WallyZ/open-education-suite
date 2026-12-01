@@ -32,6 +32,12 @@ notes, and practice assessment. Suite reads those documents from the sibling
 checkout and serves them only for a course in the active filtered catalog.
 External lecture media stays on the provider site.
 
+GitHub Actions runs `./scripts/codex-verify.ps1 -Mode learner-audience-ci`
+against synthetic sibling checkouts. It checks audience filtering, optional
+checkout handling, and authored preview rendering without curriculum
+credentials. Use `./scripts/codex-verify.ps1 -Mode learner-audience` to check
+the installed content locally.
+
 ## Content Repo Contract
 
 Each content repo should include:

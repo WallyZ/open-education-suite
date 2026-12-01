@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -138,6 +139,7 @@ def check_optional_checkout(repo_root: Path, temp_root: Path) -> None:
     from content_catalog_adapter import scan_content_sources
 
     preview = load_json(repo_root / "learner-preview-sources.json")
+    preview["contentSources"][0]["localPath"] = "missing-preview"
     registry = temp_root / "missing-preview-registry.json"
     registry.write_text(json.dumps(preview), encoding="utf-8")
     scan = scan_content_sources(repo_root, registry)
@@ -173,8 +175,82 @@ def load_bridge_fixture(context: dict[str, Any], temp_root: Path | None) -> dict
     raise RuntimeError("Learner bridge accepted a non-loopback audience context")
 
 
+def write_fixture_sibling(parent: Path, source: dict[str, Any], materials: dict[str, str]) -> dict[str, Any]:
+    source_id = source["id"]
+    sibling = parent / source_id
+    for folder in ("study-plans", "resources"):
+        (sibling / folder).mkdir(parents=True)
+    manifest = {
+        "schemaVersion": 1,
+        "id": source_id,
+        "title": source["title"],
+        "role": "content-repository",
+        "license": "CC0-1.0",
+        "attribution": "Synthetic CI fixture",
+        "paths": {
+            "studyPlans": "study-plans", "resources": "resources",
+            "objectives": None, "assessments": None,
+        },
+    }
+    for relative_path, content in materials.items():
+        path = sibling / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    (sibling / "content-repo.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return {**source, "localPath": f"../{source_id}", "contentManifest": "content-repo.json"}
+
+
+def build_synthetic_checkout(repo_root: Path, temp_root: Path) -> Path:
+    workspace = temp_root / "fixture-checkout"
+    suite = workspace / "suite"
+    ingestion = suite / "scripts" / "ingestion"
+    ingestion.mkdir(parents=True)
+    shutil.copyfile(
+        repo_root / "scripts" / "ingestion" / "scan-content-sources.ps1",
+        ingestion / "scan-content-sources.ps1",
+    )
+    shutil.copyfile(repo_root / "audience-sources.json", suite / "audience-sources.json")
+    core = load_json(repo_root / "content-sources.json")
+    core["contentSources"] = [
+        write_fixture_sibling(workspace, source, {
+            "study-plans/courses/fixture.md": f"# Synthetic {source['id']} course\n",
+        })
+        for source in core["contentSources"]
+        if source["id"] in {"data-science", "mens-relationship-skills"}
+    ]
+    (suite / "content-sources.json").write_text(json.dumps(core), encoding="utf-8")
+
+    preview = load_json(repo_root / "learner-preview-sources.json")
+    psychology = next(source for source in preview["contentSources"] if source["id"] == "psychology")
+    lesson = (
+        "# PSY-105 synthetic fixture — Observation\n\n"
+        "Fixture lecture segment: 0:28 to 3:10.\n\n"
+        + "".join(
+            f"- `psychology:objectives/course/psy-105/{slug}`\n"
+            for slug in ("observation", "competing-explanations", "measurement")
+        )
+        + "\n### 3. Worked coding lab\n\nSynthetic lab prompt.\n\n## Quizzes\n"
+    )
+    assessment = (
+        "# Synthetic assessment\n\n"
+        "## Practice key\n\nSynthetic result.\n\n"
+        "## Immediate transfer form\n\nSynthetic immediate prompt.\n\n"
+        "### Feedback after submission\n\nSynthetic feedback.\n\n"
+        "## Delayed solo practice\n\nSynthetic delayed prompt.\n\n"
+        "### Delayed feedback\n\nSynthetic feedback.\n\n"
+        "## Analytic rubric and follow-up\n\nSynthetic rubric.\n"
+    )
+    preview["contentSources"] = [write_fixture_sibling(workspace, psychology, {
+        "study-plans/courses/PSY-105-observation-pilot.md": lesson,
+        "resources/attention-source-notes.md": "# Fixture links\n\n- [MIT transcript, pp. 1–2](https://ocw.mit.edu/)\n",
+        "assessments/observation-pilot.md": assessment,
+    })]
+    (suite / "learner-preview-sources.json").write_text(json.dumps(preview), encoding="utf-8")
+    return suite
+
+
 def validate_actual_catalog(repo_root: Path, bridge_context_root: Path | None = None) -> int:
-    teaching_root = repo_root / "scripts" / "teaching"
+    teaching_root = Path(__file__).resolve().parents[1] / "teaching"
     if str(teaching_root) not in sys.path:
         sys.path.insert(0, str(teaching_root))
     from content_catalog_adapter import build_content_catalog
@@ -325,12 +401,17 @@ def main() -> int:
     parser.add_argument("--content-registry", default="")
     parser.add_argument("--expected-counts", default="")
     parser.add_argument("--bridge-context-root", type=Path)
+    parser.add_argument("--synthetic-siblings", action="store_true")
     args = parser.parse_args()
     repo_root = Path(args.repo_root).resolve()
 
     validate_source_registry(repo_root)
     validate_fixture(repo_root)
-    course_count = validate_actual_catalog(repo_root, args.bridge_context_root)
+    catalog_root = repo_root
+    if args.synthetic_siblings:
+        require(args.bridge_context_root is not None, "synthetic siblings require a verification temp root")
+        catalog_root = build_synthetic_checkout(repo_root, args.bridge_context_root)
+    course_count = validate_actual_catalog(catalog_root, args.bridge_context_root)
     if args.content_registry:
         require(bool(args.expected_counts), "--expected-counts is required with --content-registry")
         expected_counts = json.loads(args.expected_counts)
@@ -344,6 +425,7 @@ def main() -> int:
                 "operationsChecked": sorted(OPERATIONS),
                 "sourceAudienceRecords": len(load_json(repo_root / "audience-sources.json")["sources"]),
                 "effectiveCourseMetadataRecords": course_count,
+                "syntheticSiblings": args.synthetic_siblings,
                 "externalRegistryChecked": bool(args.content_registry),
             },
             indent=2,
