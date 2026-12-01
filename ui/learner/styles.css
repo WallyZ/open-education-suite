@@ -348,6 +348,18 @@ select {
   padding: 1rem;
 }
 
+.authored-preview-frame {
+  width: 100%;
+  min-height: 32rem;
+  height: 70vh;
+  border: 0;
+}
+
+.lecture-surface.has-authored-preview > :is(.lecture-layout, .checkpoint-panel),
+.assessment-surface.has-authored-preview > :is(.assessment-mode-controls, .assessment-render-surface, .form-actions, .journal-log) {
+  display: none;
+}
+
 .view-panel.is-visible {
   display: block;
 }

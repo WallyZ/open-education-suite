@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$RegistryPath = '.\content-sources.json',
-    [string]$OutputPath = ''
+    [string]$OutputPath = '',
+    [switch]$SkipMissingSources
 )
 
 Set-StrictMode -Version Latest
@@ -18,7 +19,7 @@ function Add-ValidationError {
 function Get-MarkdownTitle {
     param([string]$Path)
 
-    foreach ($line in Get-Content -LiteralPath $Path) {
+    foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
         if ($line -match '^\s*#\s+(.+?)\s*$') {
             return $Matches[1]
         }
@@ -31,7 +32,7 @@ function Get-JsonTitle {
     param([string]$Path)
 
     try {
-        $json = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+        $json = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
         if (-not [string]::IsNullOrWhiteSpace([string]$json.title)) {
             return [string]$json.title
         }
@@ -63,7 +64,7 @@ $errors = [System.Collections.Generic.List[string]]::new()
 $warnings = [System.Collections.Generic.List[string]]::new()
 $sources = @()
 
-$registry = Get-Content -LiteralPath $registryFullPath -Raw | ConvertFrom-Json
+$registry = Get-Content -LiteralPath $registryFullPath -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($registry.schemaVersion -ne 1) {
     Add-ValidationError $errors "Registry schemaVersion must be 1."
 }
@@ -98,6 +99,10 @@ foreach ($source in $registry.contentSources) {
     if ($sourceErrors.Count -eq 0) {
         $candidateRoot = Join-Path $registryRoot $source.localPath
         if (-not (Test-Path -LiteralPath $candidateRoot -PathType Container)) {
+            if ($SkipMissingSources -and -not (Test-Path -LiteralPath $candidateRoot)) {
+                $warnings.Add("Content source '$($source.id)' was skipped because its checkout is absent.")
+                continue
+            }
             Add-ValidationError $sourceErrors "Content source '$($source.id)' path does not exist: $candidateRoot"
         }
         else {
@@ -114,7 +119,7 @@ foreach ($source in $registry.contentSources) {
         }
         else {
             try {
-                $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+                $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
             }
             catch {
                 Add-ValidationError $sourceErrors "Content source '$($source.id)' manifest is not valid JSON: $manifestPath"

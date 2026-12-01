@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 AUDIENCE_SCRIPT_ROOT = Path(__file__).resolve().parents[1] / "audience"
+LEARNER_PREVIEW_REGISTRY = "learner-preview-sources.json"
 if str(AUDIENCE_SCRIPT_ROOT) not in sys.path:
     sys.path.insert(0, str(AUDIENCE_SCRIPT_ROOT))
 
@@ -398,7 +399,7 @@ def build_source_catalog(
     }
 
 
-def scan_content_sources(repo_root: Path) -> dict[str, Any]:
+def scan_content_sources(repo_root: Path, registry_path: Path | None = None) -> dict[str, Any]:
     powershell = shutil.which("powershell") or shutil.which("pwsh")
     if not powershell:
         raise RuntimeError("PowerShell is required to scan content sources.")
@@ -408,6 +409,9 @@ def scan_content_sources(repo_root: Path) -> dict[str, Any]:
         "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
         f"& '{quoted_scan_script}'"
     )
+    if registry_path is not None:
+        quoted_registry = str(registry_path).replace("'", "''")
+        scan_command += f" -RegistryPath '{quoted_registry}' -SkipMissingSources"
     completed = subprocess.run(
         [
             powershell,
@@ -504,14 +508,40 @@ def build_content_catalog(
     requested_tutor_context: str = "",
     operator_unfiltered: bool = False,
 ) -> dict[str, Any]:
-    scan_report = scan_content_sources(repo_root)
+    context = audience_context or default_general_audience_context()
+    scan_sources = scan_content_sources(repo_root).get("sources", [])
+    preview_registry = repo_root / LEARNER_PREVIEW_REGISTRY
+    authored_lessons = {}
+    if (
+        not operator_unfiltered
+        and operation in ("catalog", "search")
+        and context.get("audienceRole") == "adult"
+        and context.get("adultConfirmed") is True
+        and context.get("adultContentOptIn") is True
+        and preview_registry.is_file()
+    ):
+        previews = scan_content_sources(repo_root, preview_registry).get("sources", [])
+        source_ids = {source["id"] for source in scan_sources}
+        if any(source["id"] in source_ids for source in previews):
+            raise ValueError("A learner preview source also exists in the main content registry.")
+        scan_sources = [*scan_sources, *previews]
+        if operation == "catalog":
+            authored_lessons = {
+                entry["id"]: entry.get("delivery", {}).get("lesson")
+                for entry in load_json(preview_registry).get("contentSources", [])
+            }
     audience_defaults = load_source_audience_defaults(repo_root)
     sources = [
         build_source_catalog(source, audience_defaults)
-        for source in scan_report.get("sources", [])
+        for source in scan_sources
         if isinstance(source, dict)
     ]
-    context = audience_context or default_general_audience_context()
+    for source in sources:
+        lesson = authored_lessons.get(source["sourceId"])
+        if lesson:
+            for course in source["courses"]:
+                if course["sourcePath"] == lesson:
+                    course["authoredPreview"] = True
     if not operator_unfiltered:
         sources = filter_catalog_sources(
             sources,

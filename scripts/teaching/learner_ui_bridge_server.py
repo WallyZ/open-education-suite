@@ -12,9 +12,10 @@ import uuid
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from content_catalog_adapter import build_content_catalog
+from learner_preview_documents import preview_document
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assessment"))
 from founder_independent import FounderAssessment
@@ -103,7 +104,21 @@ def load_default_lecture_package(repo_root: Path) -> dict:
     return lecture_package
 
 
-def run_session_turn(repo_root: Path) -> dict:
+def load_learner_audience_context(path: Path, host: str) -> dict:
+    if host != "127.0.0.1":
+        raise ValueError("A learner audience context requires a loopback-only bridge on 127.0.0.1.")
+    context = json.loads(path.read_text(encoding="utf-8-sig"))
+    if (
+        not isinstance(context, dict)
+        or context.get("audienceRole") not in ("adult", "minor")
+        or type(context.get("adultConfirmed")) is not bool
+        or type(context.get("adultContentOptIn")) is not bool
+    ):
+        raise ValueError("Expected an audience role and explicit boolean adult confirmation and opt-in.")
+    return context
+
+
+def run_session_turn(repo_root: Path, audience_context: dict | None = None) -> dict:
     run_root = new_run_root(repo_root, "learner_ui_bridge")
     run_root.mkdir(parents=True, exist_ok=True)
     state_path = run_root / "gdev-101-learner-state.json"
@@ -134,7 +149,7 @@ def run_session_turn(repo_root: Path) -> dict:
             "source": "scripts/teaching/start-session.ps1",
             "session": json.loads(completed.stdout),
             "lecturePackage": load_default_lecture_package(repo_root),
-            "contentCatalog": build_content_catalog(repo_root),
+            "contentCatalog": build_content_catalog(repo_root, audience_context),
         }
     finally:
         shutil.rmtree(run_root, ignore_errors=True)
@@ -265,11 +280,40 @@ class LearnerBridgeHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/session/start":
             if parsed.query == "refresh=1":
-                self.server.session_payload = run_session_turn(self.server.repo_root)
+                self.server.session_payload = run_session_turn(self.server.repo_root, self.server.audience_context)
             self.write_json(self.server.session_payload)
             return
         if parsed.path == "/api/content/catalog":
             self.write_json(self.server.session_payload["contentCatalog"])
+            return
+        if parsed.path in ("/learner-preview/lesson", "/learner-preview/assessment"):
+            course_id = parse_qs(parsed.query).get("course", [""])[0]
+            try:
+                document = preview_document(
+                    self.server.repo_root, self.server.session_payload["contentCatalog"],
+                    course_id, parsed.path.rsplit("/", 1)[-1],
+                )
+            except (KeyError, OSError, ValueError):
+                self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Preview materials unavailable")
+                return
+            if document is None:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            data = document.encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; style-src 'unsafe-inline'; "
+                "frame-ancestors 'self'; base-uri 'none'; form-action 'none'; "
+                "sandbox allow-popups allow-popups-to-escape-sandbox",
+            )
+            self.end_headers()
+            self.wfile.write(data)
             return
         if parsed.path == "/":
             self.send_response(HTTPStatus.FOUND)
@@ -459,14 +503,20 @@ def main() -> int:
     parser.add_argument("--repo-root", default=".", help="Repository root to serve")
     parser.add_argument("--host", default="127.0.0.1", help="Host to bind")
     parser.add_argument("--port", type=int, default=8786, help="Port to bind")
+    parser.add_argument("--audience-context-path", type=Path, help="Operator-provided audience context for a dedicated loopback session")
     parser.add_argument("--enable-live-ai", action="store_true", help="Allow /api/teacher/live to call the live AI teacher script")
     parser.add_argument("--assessment-rehearsal", action="store_true", help="Allow simulated assessment dates; receipts are marked synthetic")
     parser.add_argument("--assessment-store", help="Private grading SQLite file under an approved ignored root")
     args = parser.parse_args()
 
     repo_root = Path(args.repo_root).resolve()
+    try:
+        audience_context = load_learner_audience_context(args.audience_context_path, args.host) if args.audience_context_path else None
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     server = ThreadingHTTPServer((args.host, args.port), LearnerBridgeHandler)
     server.repo_root = repo_root
+    server.audience_context = audience_context
     server.live_ai_enabled = bool(args.enable_live_ai)
     server.assessment_rehearsal = bool(args.assessment_rehearsal)
     server.assessment_provider = None
@@ -477,7 +527,7 @@ def main() -> int:
     else:
         server.assessment_store = Path(args.assessment_store).resolve() if args.assessment_store else repo_root / ".repo-kit-local/grading/ordinary-v1.sqlite"
     server.boot_id = uuid.uuid4().hex
-    server.session_payload = run_session_turn(repo_root)
+    server.session_payload = run_session_turn(repo_root, audience_context)
     live_status = "enabled" if server.live_ai_enabled else "disabled"
     print(f"learner-ui-bridge listening http://{args.host}:{args.port} repo={repo_root} live-ai={live_status} instance={server.boot_id}", flush=True)
     try:

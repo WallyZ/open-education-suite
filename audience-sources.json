@@ -198,6 +198,21 @@
       "allowedOperations": ["catalog", "search", "recommendation", "export", "import", "tutor-context"],
       "masteryAndSafetyPolicyId": "suite-equivalent-safety-and-mastery-v1",
       "status": "source-default-reviewed-pathway-review-and-pilot-open"
+    },
+    {
+      "sourceId": "psychology",
+      "gradeBand": {"label": "adult-only", "minGrade": "adult", "maxGrade": null},
+      "ageBand": {"label": "ages-18-adult", "minAge": 18, "maxAge": null},
+      "audienceClassification": "adult-only",
+      "minorSafe": false,
+      "adultOnly": true,
+      "guardianOrFacilitatorRequirement": "adult-confirmed-opt-in",
+      "sensitiveTopicCategories": ["health-and-human-development"],
+      "prerequisiteIds": [],
+      "permittedTutorContexts": ["orientation"],
+      "allowedOperations": ["catalog", "search"],
+      "masteryAndSafetyPolicyId": "suite-equivalent-safety-and-mastery-v1",
+      "status": "adult-only-local-pilot-draft"
     }
   ]
 }

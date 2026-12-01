@@ -12,6 +12,26 @@ The suite ingests learning content from sibling repositories. This keeps the tea
 - `contentManifest`: manifest file inside the content repo
 - `status`: seeding or readiness note
 
+`learner-preview-sources.json` registers optional sibling checkouts for the
+live adult learner catalog and search. Suite skips an absent checkout and
+validates any checkout that is present. A preview requires audience metadata
+in `audience-sources.json`, confirmation of adult status, and explicit opt-in.
+Preview registration does not add the source to the main registry or to
+offline teaching packages.
+
+PSY-105 is registered as a draft preview. With the psychology checkout beside
+Suite, follow the [dedicated local adult session instructions](learner-state-privacy.md#dedicated-local-adult-catalog-session)
+and choose **Run session**. The **Lecture** tab presents the authored lesson,
+the official MIT segment and transcript links, and the lab. The **Assessment**
+tab presents the practice forms, feedback, and rubric. Draft responses stay on
+the page until it closes or reloads. These self-checks produce no mastery
+records.
+
+The preview registry can list the exact Markdown files for a lesson, source
+notes, and practice assessment. Suite reads those documents from the sibling
+checkout and serves them only for a course in the active filtered catalog.
+External lecture media stays on the provider site.
+
 ## Content Repo Contract
 
 Each content repo should include:

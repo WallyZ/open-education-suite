@@ -1470,7 +1470,30 @@ function contextualizeAssessmentMode(mode) {
   };
 }
 
+function renderAuthoredPreview(frameId, view) {
+  const course = findActiveCatalogSelection()?.course;
+  const frame = document.getElementById(frameId);
+  const enabled = course?.authoredPreview === true;
+  frame.parentElement.classList.toggle("has-authored-preview", enabled);
+  frame.hidden = !enabled;
+  if (enabled) {
+    const url = `/learner-preview/${view}?course=${encodeURIComponent(course.id)}`;
+    if (frame.getAttribute("src") !== url) {
+      frame.setAttribute("src", url);
+    }
+  }
+  else {
+    frame.removeAttribute("src");
+  }
+  return enabled;
+}
+
 function renderAssessment() {
+  const authored = renderAuthoredPreview("authoredAssessment", "assessment");
+  document.getElementById("assessmentKind").textContent = authored ? "Practice self-check" : "Evidence proposal";
+  if (authored) {
+    return;
+  }
   const mode = contextualizeAssessmentMode(
     assessmentModes.find((item) => item.mode === state.activeAssessmentMode) || assessmentModes[0]
   );
@@ -1893,6 +1916,13 @@ function renderPausePromptList() {
 }
 
 function renderLecture() {
+  const authored = renderAuthoredPreview("authoredLecture", "lesson");
+  document.getElementById("lectureKind").textContent = authored ? "Authored lesson" : "Generated lecture";
+  if (authored) {
+    elements.lectureTitle.textContent = session.source.title;
+    elements.lectureStatusPill.textContent = "Draft · linked university lecture";
+    return;
+  }
   elements.lectureTitle.textContent = session.lecture.title;
   elements.lectureStatusPill.textContent = session.lecture.renderStatus;
   renderLectureMediaFrame();

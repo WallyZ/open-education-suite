@@ -3,7 +3,8 @@ param(
     [string]$RepoRoot = ".",
     [string]$HostName = "127.0.0.1",
     [int]$Port = 0,
-    [switch]$EnableLiveAi
+    [switch]$EnableLiveAi,
+    [string]$AudienceContextPath = ''
 )
 
 Set-StrictMode -Version Latest
@@ -85,6 +86,9 @@ $bridgeArgs = @(
 )
 if ($EnableLiveAi) {
     $bridgeArgs += "--enable-live-ai"
+}
+if ($AudienceContextPath) {
+    $bridgeArgs += @('--audience-context-path', (Resolve-Path -LiteralPath $AudienceContextPath).Path)
 }
 
 & $python.File @($python.Args + $bridgeArgs)

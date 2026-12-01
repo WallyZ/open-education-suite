@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -102,10 +103,13 @@ def validate_fixture(repo_root: Path) -> None:
 
 def validate_source_registry(repo_root: Path) -> None:
     registry = load_json(repo_root / "content-sources.json")
+    preview_registry = load_json(repo_root / "learner-preview-sources.json")
     audience_registry = load_json(repo_root / "audience-sources.json")
     source_ids = {str(record["id"]) for record in registry["contentSources"]}
+    preview_ids = {str(record["id"]) for record in preview_registry["contentSources"]}
     audience_ids = {str(record["sourceId"]) for record in audience_registry["sources"]}
-    require(source_ids == audience_ids, "suite source audience registry does not exactly cover content-sources.json")
+    require(not source_ids & preview_ids, "a learner preview is also in the main content registry")
+    require(source_ids | preview_ids == audience_ids, "suite audience metadata does not cover the two registries")
     require(
         audience_registry.get("defaultRule") == "fail-closed-when-source-or-object-metadata-is-missing",
         "suite source audience registry is not fail closed",
@@ -120,14 +124,64 @@ def validate_source_registry(repo_root: Path) -> None:
         adult_record["guardianOrFacilitatorRequirement"] == "adult-confirmed-opt-in",
         "relationship source does not require confirmed adult opt-in",
     )
+    psychology = next(record for record in audience_registry["sources"] if record["sourceId"] == "psychology")
+    require(
+        psychology["adultOnly"] is True
+        and psychology["minorSafe"] is False
+        and psychology["guardianOrFacilitatorRequirement"] == "adult-confirmed-opt-in"
+        and set(psychology["allowedOperations"]) == {"catalog", "search"},
+        "psychology must require confirmed adult opt-in and stay within catalog and search",
+    )
 
 
-def validate_actual_catalog(repo_root: Path) -> int:
+def check_optional_checkout(repo_root: Path, temp_root: Path) -> None:
+    from content_catalog_adapter import scan_content_sources
+
+    preview = load_json(repo_root / "learner-preview-sources.json")
+    registry = temp_root / "missing-preview-registry.json"
+    registry.write_text(json.dumps(preview), encoding="utf-8")
+    scan = scan_content_sources(repo_root, registry)
+    require(scan["sourceCount"] == 0 and not scan["validationErrors"], "absent preview should be skipped")
+    require(
+        any(warning.startswith("Content source 'psychology' was skipped") for warning in scan["validationWarnings"]),
+        "missing psychology checkout was not reported",
+    )
+
+    preview["contentSources"][0]["localPath"] = "incomplete-preview"
+    (temp_root / "incomplete-preview").mkdir()
+    registry.write_text(json.dumps(preview), encoding="utf-8")
+    try:
+        scan_content_sources(repo_root, registry)
+    except subprocess.CalledProcessError as exc:
+        require("manifest does not exist" in exc.stdout, "expected the missing manifest diagnostic")
+        return
+    raise RuntimeError("present preview without a manifest was treated as absent")
+
+
+def load_bridge_fixture(context: dict[str, Any], temp_root: Path | None) -> dict[str, Any]:
+    if temp_root is None:
+        return context
+
+    from learner_ui_bridge_server import load_learner_audience_context
+
+    path = temp_root / "learner-audience-context.json"
+    path.write_text(json.dumps(context), encoding="utf-8")
+    try:
+        load_learner_audience_context(path, "0.0.0.0")
+    except ValueError:
+        return load_learner_audience_context(path, "127.0.0.1")
+    raise RuntimeError("Learner bridge accepted a non-loopback audience context")
+
+
+def validate_actual_catalog(repo_root: Path, bridge_context_root: Path | None = None) -> int:
     teaching_root = repo_root / "scripts" / "teaching"
     if str(teaching_root) not in sys.path:
         sys.path.insert(0, str(teaching_root))
     from content_catalog_adapter import build_content_catalog
+    from learner_preview_documents import preview_document, render_markdown
 
+    if bridge_context_root is not None:
+        check_optional_checkout(repo_root, bridge_context_root)
     operator_catalog = build_content_catalog(repo_root, operator_unfiltered=True)
     all_courses = [
         course
@@ -143,6 +197,10 @@ def validate_actual_catalog(repo_root: Path) -> int:
 
     general_catalog = build_content_catalog(repo_root)
     general_serialized = json.dumps(general_catalog, ensure_ascii=False)
+    require(
+        all(source["sourceId"] != "psychology" for source in general_catalog["sources"]),
+        "default catalog includes the adult psychology preview",
+    )
     require(
         "mens-relationship-skills" not in general_serialized,
         "default learner catalog includes adult-only relationship content",
@@ -163,13 +221,64 @@ def validate_actual_catalog(repo_root: Path) -> int:
         "blockedSensitiveTopicCategories": [],
         "completedPrerequisiteIds": [],
     }
-    adult_opt_in_catalog = build_content_catalog(repo_root, adult_opt_in_context)
+    adult_context = load_bridge_fixture(adult_opt_in_context, bridge_context_root)
+    adult_opt_in_catalog = build_content_catalog(repo_root, adult_context)
     require(
         any(
             source.get("sourceId") == "mens-relationship-skills"
             for source in adult_opt_in_catalog["sources"]
         ),
         "confirmed adult opt-in does not expose the adult relationship source",
+    )
+    preview_entry = next(
+        source for source in load_json(repo_root / "learner-preview-sources.json")["contentSources"]
+        if source["id"] == "psychology"
+    )
+    psychology = next((source for source in adult_opt_in_catalog["sources"] if source["sourceId"] == "psychology"), None)
+    if (repo_root / preview_entry["localPath"]).is_dir():
+        require(psychology is not None, "adult catalog is missing the installed psychology preview")
+        pilot_path = "study-plans/courses/PSY-105-observation-pilot.md"
+        pilot = next(course for course in psychology["courses"] if course["sourcePath"] == pilot_path)
+        source_title = (repo_root / preview_entry["localPath"] / pilot_path).read_text(
+            encoding="utf-8-sig"
+        ).splitlines()[0].removeprefix("# ").strip()
+        require(pilot["title"] == source_title, "PSY-105 title differs from its UTF-8 source heading")
+        lesson = preview_document(repo_root, adult_opt_in_catalog, pilot["id"], "lesson")
+        require(
+            lesson is not None and 'href="https://ocw.mit.edu/' in lesson
+            and "MIT transcript, pp. 1–2" in lesson and "0:28 to 3:10" in lesson,
+            "PSY-105 authored lecture or transcript route is missing",
+        )
+        assessment = preview_document(repo_root, adult_opt_in_catalog, pilot["id"], "assessment")
+        require(
+            assessment is not None and assessment.count("<details>") == 3
+            and assessment.count("<textarea") == 3 and "Analytic rubric and follow-up" in assessment,
+            "PSY-105 should expose three practice forms with separate feedback and a rubric",
+        )
+        require(
+            preview_document(repo_root, general_catalog, pilot["id"], "assessment") is None,
+            "general catalog allowed direct access to the authored assessment",
+        )
+        require(
+            preview_document(repo_root, adult_opt_in_catalog, "../README.md", "lesson") is None,
+            "unregistered course allowed direct access to authored content",
+        )
+        escaped = render_markdown('<b>Text</b> [unsafe](javascript:invalid)')
+        require("<b>" not in escaped and "href=" not in escaped, "unsafe markup entered rendered preview")
+        expected = {f"psychology:objectives/course/psy-105/{slug}" for slug in (
+            "observation", "competing-explanations", "measurement"
+        )}
+        require(
+            {objective["objectiveId"] for objective in psychology["objectives"]} == expected,
+            "PSY-105 objective map drifted",
+        )
+    else:
+        require(psychology is None, "adult catalog advertised an absent psychology checkout")
+
+    export_catalog = build_content_catalog(repo_root, adult_context, operation="export")
+    require(
+        all(source["sourceId"] != "psychology" for source in export_catalog["sources"]),
+        "psychology preview leaked into catalog export",
     )
 
     minor_context = {
@@ -184,7 +293,15 @@ def validate_actual_catalog(repo_root: Path) -> int:
         "completedPrerequisiteIds": [],
         "gender": "female",
     }
-    minor_catalog = build_content_catalog(repo_root, minor_context)
+    minor_catalog = build_content_catalog(repo_root, load_bridge_fixture(minor_context, bridge_context_root))
+    require(
+        preview_document(repo_root, minor_catalog, "psychology:study-plans/courses/PSY-105-observation-pilot.md", "lesson") is None,
+        "minor catalog allowed direct access to authored lesson",
+    )
+    require(
+        all(source["sourceId"] != "psychology" for source in minor_catalog["sources"]),
+        "minor catalog includes the psychology preview",
+    )
     require(
         "mens-relationship-skills" not in json.dumps(minor_catalog, ensure_ascii=False),
         "minor catalog includes adult-only content despite a false adult opt-in",
@@ -207,12 +324,13 @@ def main() -> int:
     parser.add_argument("--repo-root", default=".")
     parser.add_argument("--content-registry", default="")
     parser.add_argument("--expected-counts", default="")
+    parser.add_argument("--bridge-context-root", type=Path)
     args = parser.parse_args()
     repo_root = Path(args.repo_root).resolve()
 
     validate_source_registry(repo_root)
     validate_fixture(repo_root)
-    course_count = validate_actual_catalog(repo_root)
+    course_count = validate_actual_catalog(repo_root, args.bridge_context_root)
     if args.content_registry:
         require(bool(args.expected_counts), "--expected-counts is required with --content-registry")
         expected_counts = json.loads(args.expected_counts)

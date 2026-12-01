@@ -240,12 +240,13 @@
         <section class="lecture-surface view-panel" data-panel="lecture" aria-labelledby="lecture-title">
           <div class="panel-heading">
             <div>
-              <p class="eyebrow">Generated lecture</p>
+              <p class="eyebrow" id="lectureKind">Generated lecture</p>
               <h2 id="lecture-title">Design Vocabulary: Verbs, Goals, and Feedback</h2>
             </div>
             <span class="source-pill" id="lectureStatusPill">Scripted fixture</span>
           </div>
 
+          <iframe id="authoredLecture" class="authored-preview-frame" title="Authored lesson and lecture sources" sandbox="allow-popups allow-popups-to-escape-sandbox" hidden></iframe>
           <div class="lecture-layout">
             <div class="lecture-player" aria-label="Lecture playback">
               <div class="lecture-frame" id="lectureFrame" role="img" aria-label="Generated instructor beside a paper prototype labeled verb, goal, and feedback.">
@@ -331,8 +332,9 @@
               <p class="eyebrow">Assessment</p>
               <h2 id="assessment-title" data-l10n="labels.assessmentTitle">Assessment Studio</h2>
             </div>
-            <span class="source-pill">Evidence proposal</span>
+            <span class="source-pill" id="assessmentKind">Evidence proposal</span>
           </div>
+          <iframe id="authoredAssessment" class="authored-preview-frame" title="Authored practice assessment and rubric" sandbox="allow-popups allow-popups-to-escape-sandbox" hidden></iframe>
           <div class="assessment-mode-controls" id="assessmentModeControls" aria-label="Assessment modes"></div>
           <div class="assessment-render-surface" id="assessmentRenderSurface"></div>
           <div class="form-actions">

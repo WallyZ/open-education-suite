@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('changed', 'full', 'founder-loop', 'founder-ui', 'founder-assessment', 'founder-persistence')]
+    [ValidateSet('changed', 'full', 'learner-audience', 'founder-loop', 'founder-ui', 'founder-assessment', 'founder-persistence')]
     [string]$Mode = 'changed',
     [switch]$KeepArtifacts
 )
@@ -341,6 +341,15 @@ try {
     $pushed = $true
 
     Write-VerifyLog "codex-verify start mode=$Mode repo=$repo"
+
+    if ($Mode -eq 'learner-audience') {
+        Invoke-PythonCheck -Label 'Learner audience and local bridge policy' -Arguments @(
+            '.\scripts\audience\check_audience_policy.py', '--repo-root', $repo,
+            '--bridge-context-root', $tmpRoot
+        )
+        Write-VerifyLog "codex-verify passed mode=$Mode log=$logPath"
+        exit 0
+    }
 
     if ($Mode -in @('founder-loop', 'founder-ui', 'founder-assessment', 'founder-persistence')) {
         & .\scripts\lint\run_changed_scope.ps1 -RepoRoot $repo -ContextProfile cloud -IncludeUntracked 2>&1 |

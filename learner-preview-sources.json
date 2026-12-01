@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "contentSources": [
+    {
+      "id": "psychology",
+      "title": "Open Education Psychology",
+      "localPath": "../open-education-psychology",
+      "contentManifest": "content-repo.json",
+      "status": "pilot-draft",
+      "delivery": {
+        "lesson": "study-plans/courses/PSY-105-observation-pilot.md",
+        "sources": "resources/attention-source-notes.md",
+        "assessment": "assessments/observation-pilot.md"
+      }
+    }
+  ]
+}
