@@ -138,7 +138,7 @@ def preview_document(repo_root: Path, catalog: dict, course_id: str, view: str) 
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{escape(course['title'])}</title>"
         "<style>body{color:#19233a;background:#fff;font:1rem/1.6 system-ui,sans-serif;"
-        "max-width:74ch;margin:auto;padding:1rem}a{color:#174bb3}table{border-collapse:collapse}"
+        "max-width:74ch;margin:auto;padding:1rem}code{overflow-wrap:anywhere}a{color:#174bb3}table{border-collapse:collapse}"
         ".table-scroll{overflow:auto}th,td{border:1px solid #69758a;text-align:left;padding:.4rem}"
         "textarea{display:block;width:100%;box-sizing:border-box;font:inherit}"
         "summary{cursor:pointer}details{margin:.8rem 0 1.5rem}</style>"

@@ -776,7 +776,7 @@ function switchLearnerProfile(learnerId) {
   elements.profileLog.textContent = `Active student: ${displayNameForProfile(activeProfile)}.`;
 }
 
-function setView(view) {
+function setView(view, moveFocus = false) {
   state.activeView = view;
   elements.navItems.forEach((item) => {
     const isActive = item.dataset.view === view;
@@ -786,6 +786,14 @@ function setView(view) {
   elements.panels.forEach((panel) => {
     panel.classList.toggle("is-visible", panel.dataset.panel === view);
   });
+  if (moveFocus && elements.body.classList.contains("is-authored-course")) {
+    const heading = view === "lesson" ? "authored-start-title" : `${view}-title`;
+    const target = document.getElementById(heading);
+    if (target?.hasAttribute("tabindex")) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "center" });
+    }
+  }
 }
 
 function addMessage(kind, label, text) {
@@ -1329,6 +1337,7 @@ function applyCatalogSelection(selection, options = {}) {
 
 function renderSession() {
   const activeProfile = getActiveLearnerProfile();
+  elements.body.classList.toggle("is-authored-course", findActiveCatalogSelection()?.course?.authoredPreview === true);
   elements.learnerTitle.textContent = activeProfile.displayName || session.learnerId;
   elements.nextActionTitle.textContent = session.action.title;
   elements.teacherTitle.textContent = `${getObjectiveLabel(session.objectiveId)} warm-up`;
@@ -2359,8 +2368,10 @@ function togglePressed(button, className) {
 function initialize() {
   applyLocalizedLabels();
   elements.navItems.forEach((item) => {
-    item.addEventListener("click", () => setView(item.dataset.view));
+    item.addEventListener("click", () => setView(item.dataset.view, true));
   });
+  document.getElementById("openAuthoredLecture").addEventListener("click", () => setView("lecture", true));
+  document.getElementById("openAuthoredAssessment").addEventListener("click", () => setView("assessment", true));
   elements.responseForm.addEventListener("submit", submitResponse);
   elements.runSessionButton.addEventListener("click", runDeterministicSessionTurn);
   elements.liveTeacherButton.addEventListener("click", invokeLiveTeacher);

@@ -364,6 +364,11 @@ select {
   display: block;
 }
 
+body:not(.is-authored-course) [aria-labelledby="authored-start-title"],
+.is-authored-course :is([aria-labelledby="teacher-title"], [aria-labelledby="founder-title"], [aria-labelledby="plan-title"]) {
+  display: none;
+}
+
 .panel-heading {
   display: flex;
   justify-content: space-between;
@@ -945,6 +950,10 @@ input[type="range"] {
 }
 
 @media (max-width: 560px) {
+  .is-authored-course .top-bar {
+    position: static;
+  }
+
   .side-rail,
   .top-bar,
   .workspace-grid {

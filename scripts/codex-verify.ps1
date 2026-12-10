@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('changed', 'full', 'learner-audience', 'learner-audience-ci', 'founder-loop', 'founder-ui', 'founder-assessment', 'founder-persistence')]
+    [ValidateSet('changed', 'full', 'learner-audience', 'learner-audience-ci', 'psy105-live', 'founder-loop', 'founder-ui', 'founder-assessment', 'founder-persistence')]
     [string]$Mode = 'changed',
     [switch]$KeepArtifacts
 )
@@ -341,6 +341,20 @@ try {
     $pushed = $true
 
     Write-VerifyLog "codex-verify start mode=$Mode repo=$repo"
+
+    if ($Mode -eq 'psy105-live') {
+        Assert-FileExists '.\node_modules\.bin\playwright.ps1'
+        $audienceFixtures = (Get-Content -LiteralPath '.\fixtures\audience-policy-negative.json' -Raw | ConvertFrom-Json).contexts
+        foreach ($name in @('adultOptIn', 'minorMale', 'adultNoOptIn')) {
+            $audienceFixtures.$name | ConvertTo-Json -Depth 8 |
+                Set-Content -LiteralPath (Join-Path $tmpRoot "$name.json") -Encoding utf8
+        }
+        & .\node_modules\.bin\playwright.ps1 test --config .\playwright.psy105.config.js --max-failures=1 2>&1 |
+            Tee-Object -FilePath $logPath -Append
+        $exitCode = $LASTEXITCODE
+        Write-VerifyLog "codex-verify finished mode=$Mode exit=$exitCode log=$logPath"
+        exit $exitCode
+    }
 
     if ($Mode -in @('learner-audience', 'learner-audience-ci')) {
         $audienceArguments = @(
